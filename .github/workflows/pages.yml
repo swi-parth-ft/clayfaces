@@ -1,0 +1,60 @@
+name: Publish Clayfaces
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_tag:
+        description: Site release tag
+        required: true
+      site_sha256:
+        description: Expected SHA-256 of site.tar.gz
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Retrieve release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SITE_TAG: ${{ inputs.site_tag }}
+          SITE_SHA256: ${{ inputs.site_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$SITE_TAG" =~ ^site-[a-f0-9]{40}$ && "$SITE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          gh release download "$SITE_TAG" -R "$REPO" -p site.tar.gz
+          echo "$SITE_SHA256  site.tar.gz" | sha256sum --check --strict
+          python3 - <<'PYTHON'
+          import tarfile
+          from pathlib import Path, PurePosixPath
+          public = Path("public")
+          with tarfile.open("site.tar.gz") as site:
+              for entry in site:
+                  path = PurePosixPath(entry.name)
+                  if path.is_absolute() or not path.parts or any(p.startswith(".") or p.lower() in {"runtime", "downloads", "chunks", "webassets"} for p in path.parts):
+                      raise ValueError(entry.name)
+                  if not (entry.isdir() or entry.isfile() and path.suffix in {".js", ".html", ".css", ".json", ".png", ".webp", ".jpg", ".mp4", ".txt", ".xml"}):
+                      raise ValueError(entry.name)
+              site.extractall(public, filter="data")
+          if not (public / "media/studio/manifest.json").is_file():
+              raise ValueError("Missing rendered studio")
+          PYTHON
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4
