@@ -53,6 +53,23 @@ jobs:
           if not (public / "media/studio/manifest.json").is_file():
               raise ValueError("Missing rendered studio")
           PYTHON
+      - name: Fetch the released Clayfaces web SDK
+        uses: actions/checkout@v4
+        with:
+          repository: swi-parth-ft/clayfaces-sdk
+          ref: a4a0bb4e7b6b64fe3d1145be484bc9a39bd04532
+          path: studio-sdk
+          sparse-checkout: |
+            Web
+            WebAssets
+          persist-credentials: false
+      - name: Install studio runtime
+        run: |
+          mkdir -p public/runtime/Web/vendor
+          cp studio-sdk/LICENSE public/runtime/
+          cp studio-sdk/Web/*.js public/runtime/Web/
+          cp -R studio-sdk/Web/vendor/. public/runtime/Web/vendor/
+          cp -R studio-sdk/WebAssets public/runtime/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: public
